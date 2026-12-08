@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Jaipur Art Jewels</string>
+    <string name="brand_tagline">Your Trust Our Aim</string>
+    <string name="brand_subtitle">Smart Attendance &amp; Staff Management</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="account_help">Need Help Signing In?</string>
+    <string name="kiosk_prompt_look">Please Look at the Camera</string>
+    <string name="kiosk_prompt_blink">Blink naturally to confirm liveness</string>
+    <string name="kiosk_prompt_multiple">Multiple faces detected. One person at a time.</string>
+    <string name="kiosk_prompt_verifying">Verifying identity…</string>
+    <string name="camera_permission_title">Camera Permission Required</string>
+    <string name="camera_permission_desc">Camera access is required for live face verification and attendance evidence photos.</string>
+    <string name="grant_camera_permission">Allow Camera Access</string>
+    <string name="offline_banner_text">Network Disconnected — Attendance Sync Pending</string>
+    <string name="logo_content_desc">Jaipur Art Jewels Company Logo</string>
+</resources>

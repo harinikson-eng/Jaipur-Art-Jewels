@@ -1,0 +1,598 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Identity, Validation & Role Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Strict server-side role enforcement (zero client-trusted role fields)
+    function isAdmin() {
+      return isVerifiedEmail() && userEmail() == 'jaipurartjewels@gmail.com';
+    }
+
+    function isKiosk() {
+      return isVerifiedEmail() && userEmail() == 'harinikson@gmail.com';
+    }
+
+    function isAdminOrKiosk() {
+      return isAdmin() || isKiosk();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidClockString(t) {
+      return t is string && t.size() == 5 && t.matches('^\\d{2}:\\d{2}$');
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidEmployee(data) {
+      return data.employeeId is string && isValidId(data.employeeId) && data.employeeId.size() <= 32 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.email is string && data.email.size() <= 120 &&
+        (!('boundUid' in data) || data.boundUid == null || (data.boundUid is string && data.boundUid.size() <= 128)) &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+        data.designation is string && data.designation.size() >= 2 && data.designation.size() <= 60 &&
+        isValidDateString(data.joiningDate) &&
+        (!('monthlySalary' in data) || data.monthlySalary == null || (data.monthlySalary is number && data.monthlySalary >= 0 && data.monthlySalary <= 10000000)) &&
+        (!('profilePhotoBase64' in data) || data.profilePhotoBase64 == null || (data.profilePhotoBase64 is string && data.profilePhotoBase64.size() <= 350000)) &&
+        data.status in ['ACTIVE', 'INACTIVE'] &&
+        data.faceEnrolled is bool &&
+        (!('enrolledAt' in data) || data.enrolledAt == null || isValidTimestamp(data.enrolledAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFaceEnrollment(data) {
+      return data.employeeId is string && isValidId(data.employeeId) && data.employeeId.size() <= 32 &&
+        data.employeeName is string && data.employeeName.size() >= 2 && data.employeeName.size() <= 80 &&
+        data.referencePortraitBase64 is string && data.referencePortraitBase64.size() >= 50 && data.referencePortraitBase64.size() <= 350000 &&
+        (!('localEmbedding' in data) || (data.localEmbedding is list && data.localEmbedding.size() == 192 && data.localEmbedding[0] is number && data.localEmbedding[191] is number)) &&
+        (!('embeddingModelVersion' in data) || (data.embeddingModelVersion is string && data.embeddingModelVersion.size() <= 48)) &&
+        data.consentGiven is bool && data.consentGiven == true &&
+        data.enrollmentStatus in ['ENROLLED', 'ENROLLED_ACTIVE', 'DISABLED', 'REVOKED'] &&
+        data.enrolledBy is string && data.enrolledBy.size() >= 5 && data.enrolledBy.size() <= 120 &&
+        (!('lastVerificationStatus' in data) || data.lastVerificationStatus == null || (data.lastVerificationStatus is string && data.lastVerificationStatus.size() <= 40)) &&
+        (!('lastFailureReason' in data) || data.lastFailureReason == null || (data.lastFailureReason is string && data.lastFailureReason.size() <= 120)) &&
+        (!('lastVerifiedAt' in data) || data.lastVerifiedAt == null || isValidTimestamp(data.lastVerifiedAt)) &&
+        (!('enrolledAt' in data) || data.enrolledAt == null || isValidTimestamp(data.enrolledAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEmployeeSchedule(data) {
+      return data.employeeId is string && isValidId(data.employeeId) && data.employeeId.size() <= 32 &&
+        data.employeeEmail is string && data.employeeEmail.size() <= 120 &&
+        isValidClockString(data.checkInTime) &&
+        isValidClockString(data.checkOutTime) &&
+        data.breakDurationMinutes is int && data.breakDurationMinutes >= 0 && data.breakDurationMinutes <= 480 &&
+        data.gracePeriodMinutes is int && data.gracePeriodMinutes >= 0 && data.gracePeriodMinutes <= 180 &&
+        data.expectedWorkingMinutes is int && data.expectedWorkingMinutes >= 60 && data.expectedWorkingMinutes <= 1440 &&
+        data.overtimeEnabled is bool &&
+        data.overnightShift is bool &&
+        data.weeklySchedule is map && data.weeklySchedule.size() <= 7 &&
+        data.weeklyOffDays is list && data.weeklyOffDays.size() <= 7 &&
+        (data.weeklyOffDays.size() == 0 || data.weeklyOffDays[0] is string) &&
+        isValidDateString(data.effectiveFrom) &&
+        (!('effectiveTo' in data) || data.effectiveTo == null || isValidDateString(data.effectiveTo)) &&
+        data.updatedBy is string && data.updatedBy.size() >= 5 && data.updatedBy.size() <= 120 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return data.employeeId is string && isValidId(data.employeeId) && data.employeeId.size() <= 32 &&
+        data.employeeName is string && data.employeeName.size() >= 2 && data.employeeName.size() <= 80 &&
+        data.employeeEmail is string && data.employeeEmail.size() <= 120 &&
+        isValidDateString(data.date) &&
+        data.checkInTime is string && data.checkInTime.size() <= 20 &&
+        data.checkInMillis is int && data.checkInMillis >= 0 &&
+        (!('checkOutTime' in data) || data.checkOutTime == null || (data.checkOutTime is string && data.checkOutTime.size() <= 20)) &&
+        data.checkOutMillis is int && data.checkOutMillis >= 0 &&
+        data.workingMinutes is int && data.workingMinutes >= 0 && data.workingMinutes <= 1440 &&
+        (!('expectedWorkingMinutes' in data) || (data.expectedWorkingMinutes is int && data.expectedWorkingMinutes >= 0 && data.expectedWorkingMinutes <= 1440)) &&
+        (!('actualWorkingMinutes' in data) || (data.actualWorkingMinutes is int && data.actualWorkingMinutes >= 0 && data.actualWorkingMinutes <= 1440)) &&
+        (!('overtimeMinutes' in data) || (data.overtimeMinutes is int && data.overtimeMinutes >= 0 && data.overtimeMinutes <= 1440)) &&
+        (!('shortMinutes' in data) || (data.shortMinutes is int && data.shortMinutes >= 0 && data.shortMinutes <= 1440)) &&
+        (!('breakDurationMinutes' in data) || (data.breakDurationMinutes is int && data.breakDurationMinutes >= 0 && data.breakDurationMinutes <= 480)) &&
+        (!('calculationStatus' in data) || data.calculationStatus in ['PENDING', 'FINALIZED']) &&
+        data.lateMinutes is int && data.lateMinutes >= 0 && data.lateMinutes <= 1440 &&
+        data.earlyDepartureMinutes is int && data.earlyDepartureMinutes >= 0 && data.earlyDepartureMinutes <= 1440 &&
+        data.status in ['PRESENT', 'WORKING', 'LATE', 'INCOMPLETE', 'ABSENT'] &&
+        (!('checkInPhotoId' in data) || data.checkInPhotoId == null || (data.checkInPhotoId is string && data.checkInPhotoId.size() <= 128)) &&
+        (!('checkOutPhotoId' in data) || data.checkOutPhotoId == null || (data.checkOutPhotoId is string && data.checkOutPhotoId.size() <= 128)) &&
+        data.manualCorrection is bool &&
+        (!('lastCorrectionReason' in data) || data.lastCorrectionReason == null || (data.lastCorrectionReason is string && data.lastCorrectionReason.size() <= 300)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendanceEvent(data) {
+      return data.employeeId is string && isValidId(data.employeeId) && data.employeeId.size() <= 32 &&
+        data.employeeName is string && data.employeeName.size() >= 2 && data.employeeName.size() <= 80 &&
+        data.employeeEmail is string && data.employeeEmail.size() <= 120 &&
+        isValidDateString(data.date) &&
+        data.eventType in ['IN', 'OUT', 'MANUAL_CORRECTION'] &&
+        data.verificationStatus in ['VERIFIED_AI', 'MANUAL_ADMIN', 'QUEUED_SYNC'] &&
+        data.confidenceScore is number && data.confidenceScore >= 0.0 && data.confidenceScore <= 1.0 &&
+        data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 100 &&
+        (!('photoId' in data) || data.photoId == null || (data.photoId is string && data.photoId.size() <= 128)) &&
+        isValidTimestamp(data.timestamp);
+    }
+
+    function isValidAttendancePhoto(data) {
+      return data.employeeId is string && isValidId(data.employeeId) && data.employeeId.size() <= 32 &&
+        data.employeeName is string && data.employeeName.size() >= 2 && data.employeeName.size() <= 80 &&
+        data.employeeEmail is string && data.employeeEmail.size() <= 120 &&
+        isValidDateString(data.date) &&
+        data.eventType in ['IN', 'OUT'] &&
+        data.photoBase64 is string && data.photoBase64.size() >= 50 && data.photoBase64.size() <= 350000 &&
+        data.verificationStatus in ['VERIFIED_AI', 'MANUAL_ADMIN', 'QUEUED_SYNC'] &&
+        data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 100 &&
+        isValidTimestamp(data.timestamp);
+    }
+
+    function isValidCompanySettings(data) {
+      return data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 80 &&
+        isValidClockString(data.expectedCheckIn) &&
+        isValidClockString(data.expectedCheckOut) &&
+        data.expectedWorkingMinutes is int && data.expectedWorkingMinutes >= 60 && data.expectedWorkingMinutes <= 1440 &&
+        (!('defaultBreakMinutes' in data) || (data.defaultBreakMinutes is int && data.defaultBreakMinutes >= 0 && data.defaultBreakMinutes <= 480)) &&
+        data.gracePeriodMinutes is int && data.gracePeriodMinutes >= 0 && data.gracePeriodMinutes <= 180 &&
+        data.weeklyHolidays is list && data.weeklyHolidays.size() <= 7 &&
+        (data.weeklyHolidays.size() == 0 || data.weeklyHolidays[0] is string) &&
+        isValidClockString(data.dayClosingTime) &&
+        data.timezone is string && data.timezone.size() >= 3 && data.timezone.size() <= 50 &&
+        data.photoRetentionDays is int && data.photoRetentionDays >= 7 && data.photoRetentionDays <= 1095 &&
+        (!('voiceEnabled' in data) || data.voiceEnabled is bool) &&
+        (!('checkInGreetingEnabled' in data) || data.checkInGreetingEnabled is bool) &&
+        (!('checkOutGreetingEnabled' in data) || data.checkOutGreetingEnabled is bool) &&
+        (!('voiceType' in data) || data.voiceType in ['FEMALE_IN', 'MALE_IN', 'SYSTEM_DEFAULT']) &&
+        (!('selectedVoiceName' in data) || (data.selectedVoiceName is string && data.selectedVoiceName.size() <= 128)) &&
+        (!('preferredLanguage' in data) || data.preferredLanguage in ['en-IN', 'en-GB', 'en-US']) &&
+        (!('speakingRate' in data) || (data.speakingRate is number && data.speakingRate >= 0.5 && data.speakingRate <= 2.0)) &&
+        (!('voicePitch' in data) || (data.voicePitch is number && data.voicePitch >= 0.7 && data.voicePitch <= 1.3)) &&
+        (!('voiceVolume' in data) || (data.voiceVolume is number && data.voiceVolume >= 0.0 && data.voiceVolume <= 1.0)) &&
+        (!('greetingTemplates' in data) || (data.greetingTemplates is map && data.greetingTemplates.size() <= 4)) &&
+        (!('faceMatchThreshold' in data) || (data.faceMatchThreshold is number && data.faceMatchThreshold >= 0.55 && data.faceMatchThreshold <= 0.80)) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidKioskConfig(data) {
+      return data.kioskExitPin is string && data.kioskExitPin.size() >= 4 && data.kioskExitPin.size() <= 8 &&
+        data.kioskExitPin.matches('^\\d{4,8}$') &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidKioskSecuritySettings(data) {
+      return data.kioskPasswordHash is string && data.kioskPasswordHash.size() <= 256 &&
+        data.kioskPasswordSalt is string && data.kioskPasswordSalt.size() <= 128 &&
+        data.passwordIterations is int && data.passwordIterations >= 10000 && data.passwordIterations <= 500000 &&
+        data.passwordConfigured is bool &&
+        (!data.passwordConfigured || (data.kioskPasswordHash.size() >= 32 && data.kioskPasswordSalt.size() >= 16)) &&
+        data.kioskStatus in ['ACTIVE', 'LOCKED', 'DISABLED'] &&
+        data.updatedBy is string && data.updatedBy.size() >= 5 && data.updatedBy.size() <= 120 &&
+        isValidTimestamp(data.passwordUpdatedAt);
+    }
+
+    function isValidRecognitionMetrics(data) {
+      return data.cameraInitMs is int && data.cameraInitMs >= 0 && data.cameraInitMs <= 120000 &&
+        data.faceDetectionMs is int && data.faceDetectionMs >= 0 && data.faceDetectionMs <= 120000 &&
+        (!('faceAlignmentMs' in data) || (data.faceAlignmentMs is int && data.faceAlignmentMs >= 0 && data.faceAlignmentMs <= 120000)) &&
+        (!('facePreprocessingMs' in data) || (data.facePreprocessingMs is int && data.facePreprocessingMs >= 0 && data.facePreprocessingMs <= 120000)) &&
+        (!('embeddingInferenceMs' in data) || (data.embeddingInferenceMs is int && data.embeddingInferenceMs >= 0 && data.embeddingInferenceMs <= 120000)) &&
+        data.descriptorGenerationMs is int && data.descriptorGenerationMs >= 0 && data.descriptorGenerationMs <= 120000 &&
+        data.referenceLookupMs is int && data.referenceLookupMs >= 0 && data.referenceLookupMs <= 120000 &&
+        data.faceMatchingMs is int && data.faceMatchingMs >= 0 && data.faceMatchingMs <= 120000 &&
+        data.livenessVerificationMs is int && data.livenessVerificationMs >= 0 && data.livenessVerificationMs <= 120000 &&
+        data.attendanceCommitMs is int && data.attendanceCommitMs >= 0 && data.attendanceCommitMs <= 120000 &&
+        data.totalVerificationMs is int && data.totalVerificationMs >= 0 && data.totalVerificationMs <= 180000 &&
+        data.averageVerificationMs is int && data.averageVerificationMs >= 0 && data.averageVerificationMs <= 180000 &&
+        data.totalVerifiedScans is int && data.totalVerifiedScans >= 0 &&
+        data.failedRecognitionCount is int && data.failedRecognitionCount >= 0 &&
+        data.cachedIndexSize is int && data.cachedIndexSize >= 0 && data.cachedIndexSize <= 10000 &&
+        data.cacheHit is bool &&
+        data.lastModelUsed is string && data.lastModelUsed.size() <= 64 &&
+        (!('embeddingDimensions' in data) || (data.embeddingDimensions is int && data.embeddingDimensions >= 0 && data.embeddingDimensions <= 2048)) &&
+        (!('embeddingValid' in data) || data.embeddingValid is bool) &&
+        (!('embeddingNormalized' in data) || data.embeddingNormalized is bool) &&
+        (!('lastSimilarityScore' in data) || (data.lastSimilarityScore is number && data.lastSimilarityScore >= -1.0 && data.lastSimilarityScore <= 1.0)) &&
+        (!('lastSecondBestScore' in data) || (data.lastSecondBestScore is number && data.lastSecondBestScore >= -1.0 && data.lastSecondBestScore <= 1.0)) &&
+        (!('lastMatchingThreshold' in data) || (data.lastMatchingThreshold is number && data.lastMatchingThreshold >= 0.4 && data.lastMatchingThreshold <= 0.99)) &&
+        (!('lastMatchSucceeded' in data) || data.lastMatchSucceeded is bool) &&
+        (!('lastFailureReason' in data) || (data.lastFailureReason is string && data.lastFailureReason.size() <= 200)) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return (!('adminUid' in data) || (data.adminUid is string && data.adminUid.size() <= 128)) &&
+        data.adminEmail is string && data.adminEmail == userEmail() && data.adminEmail.size() <= 120 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.employeeId is string && data.employeeId.size() >= 1 && data.employeeId.size() <= 40 &&
+        (!('targetDate' in data) || data.targetDate == null || isValidDateString(data.targetDate)) &&
+        (!('previousValue' in data) || data.previousValue == null || (data.previousValue is string && data.previousValue.size() <= 400)) &&
+        (!('newValue' in data) || data.newValue == null || (data.newValue is string && data.newValue.size() <= 400)) &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 300 &&
+        isValidTimestamp(data.timestamp);
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Employees Collection
+    // -------------------------------------------------------------------------
+    match /employees/{employeeId} {
+      allow get: if isValidId(employeeId) && (
+        isAdminOrKiosk() ||
+        (isVerifiedEmail() && existing().email == userEmail())
+      );
+
+      allow list: if isAdminOrKiosk() ||
+        (isVerifiedEmail() && resource.data.email == userEmail());
+
+      allow create: if isAdmin() &&
+        isValidId(employeeId) &&
+        incoming().employeeId == employeeId &&
+        incoming().keys().hasAll(['employeeId', 'fullName', 'email', 'phone', 'designation', 'joiningDate', 'status', 'faceEnrolled', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['employeeId', 'fullName', 'email', 'boundUid', 'phone', 'designation', 'joiningDate', 'monthlySalary', 'profilePhotoBase64', 'status', 'faceEnrolled', 'enrolledAt', 'createdAt', 'updatedAt']) &&
+        isValidEmployee(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(employeeId) &&
+        isValidEmployee(incoming()) &&
+        incoming().employeeId == existing().employeeId &&
+        incoming().createdAt == existing().createdAt && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'email', 'boundUid', 'phone', 'designation', 'joiningDate',
+            'monthlySalary', 'profilePhotoBase64', 'status', 'faceEnrolled', 'enrolledAt', 'updatedAt'
+          ])) ||
+          // Staff self-binding on first Google Sign-In ONLY
+          (isVerifiedEmail() &&
+            existing().email == userEmail() &&
+            incoming().email == existing().email &&
+            incoming().boundUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['boundUid', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Face Enrollments Collection (Strictly Isolated from Staff)
+    // -------------------------------------------------------------------------
+    match /face_enrollments/{employeeId} {
+      allow get: if isValidId(employeeId) && isAdminOrKiosk();
+      allow list: if isAdminOrKiosk();
+
+      allow create: if isAdmin() &&
+        isValidId(employeeId) &&
+        incoming().employeeId == employeeId &&
+        incoming().keys().hasAll(['employeeId', 'employeeName', 'referencePortraitBase64', 'consentGiven', 'enrollmentStatus', 'enrolledBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['employeeId', 'employeeName', 'referencePortraitBase64', 'localEmbedding', 'embeddingModelVersion', 'consentGiven', 'enrollmentStatus', 'enrolledBy', 'lastVerificationStatus', 'lastFailureReason', 'lastVerifiedAt', 'enrolledAt', 'createdAt', 'updatedAt']) &&
+        isValidFaceEnrollment(incoming()) &&
+        exists(/databases/$(database)/documents/employees/$(employeeId));
+
+      allow update: if isValidId(employeeId) &&
+        isValidFaceEnrollment(incoming()) &&
+        incoming().employeeId == existing().employeeId &&
+        incoming().createdAt == existing().createdAt && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'employeeName', 'referencePortraitBase64', 'localEmbedding', 'embeddingModelVersion',
+            'consentGiven', 'enrollmentStatus', 'enrolledBy', 'lastVerificationStatus',
+            'lastFailureReason', 'lastVerifiedAt', 'enrolledAt', 'updatedAt'
+          ])) ||
+          // Kiosk may update ONLY diagnostic verification timestamps/status (never biometric template or enrollment status)
+          (isKiosk() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastVerificationStatus', 'lastFailureReason', 'lastVerifiedAt', 'updatedAt'
+          ]))
+        );
+
+      allow delete: if isAdmin() && isValidId(employeeId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Employee Schedules Collection (Individual Working Schedules)
+    // -------------------------------------------------------------------------
+    match /employee_schedules/{employeeId} {
+      allow get: if isValidId(employeeId) && (
+        isAdminOrKiosk() ||
+        (isVerifiedEmail() && existing().employeeEmail == userEmail())
+      );
+
+      allow list: if isAdminOrKiosk() ||
+        (isVerifiedEmail() && resource.data.employeeEmail == userEmail());
+
+      allow create: if isAdmin() &&
+        isValidId(employeeId) &&
+        incoming().employeeId == employeeId &&
+        incoming().keys().hasAll(['employeeId', 'employeeEmail', 'checkInTime', 'checkOutTime', 'breakDurationMinutes', 'gracePeriodMinutes', 'expectedWorkingMinutes', 'overtimeEnabled', 'overnightShift', 'weeklySchedule', 'weeklyOffDays', 'effectiveFrom', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['employeeId', 'employeeEmail', 'checkInTime', 'checkOutTime', 'breakDurationMinutes', 'gracePeriodMinutes', 'expectedWorkingMinutes', 'overtimeEnabled', 'overnightShift', 'weeklySchedule', 'weeklyOffDays', 'effectiveFrom', 'effectiveTo', 'updatedBy', 'updatedAt']) &&
+        isValidEmployeeSchedule(incoming()) &&
+        exists(/databases/$(database)/documents/employees/$(employeeId));
+
+      allow update: if isAdmin() &&
+        isValidId(employeeId) &&
+        isValidEmployeeSchedule(incoming()) &&
+        incoming().employeeId == existing().employeeId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'employeeEmail', 'checkInTime', 'checkOutTime', 'breakDurationMinutes',
+          'gracePeriodMinutes', 'expectedWorkingMinutes', 'overtimeEnabled', 'overnightShift',
+          'weeklySchedule', 'weeklyOffDays', 'effectiveFrom', 'effectiveTo', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Attendance Collection ({employeeId}_{yyyy-MM-dd})
+    // -------------------------------------------------------------------------
+    match /attendance/{attendanceId} {
+      allow get: if isValidId(attendanceId) && (
+        isAdminOrKiosk() ||
+        (isVerifiedEmail() && existing().employeeEmail == userEmail())
+      );
+
+      allow list: if isAdminOrKiosk() ||
+        (isVerifiedEmail() && resource.data.employeeEmail == userEmail());
+
+      allow create: if isAdminOrKiosk() &&
+        isValidId(attendanceId) &&
+        attendanceId == incoming().employeeId + '_' + incoming().date &&
+        incoming().keys().hasAll(['employeeId', 'employeeName', 'employeeEmail', 'date', 'checkInTime', 'checkInMillis', 'checkOutMillis', 'workingMinutes', 'lateMinutes', 'earlyDepartureMinutes', 'status', 'manualCorrection', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['employeeId', 'employeeName', 'employeeEmail', 'date', 'checkInTime', 'checkInMillis', 'checkOutTime', 'checkOutMillis', 'workingMinutes', 'expectedWorkingMinutes', 'actualWorkingMinutes', 'overtimeMinutes', 'shortMinutes', 'breakDurationMinutes', 'calculationStatus', 'lateMinutes', 'earlyDepartureMinutes', 'status', 'checkInPhotoId', 'checkOutPhotoId', 'manualCorrection', 'lastCorrectionReason', 'createdAt', 'updatedAt']) &&
+        isValidAttendance(incoming()) &&
+        (isAdmin() || (incoming().manualCorrection == false && incoming().status in ['WORKING', 'LATE'] && incoming().checkOutMillis == 0)) &&
+        exists(/databases/$(database)/documents/employees/$(incoming().employeeId));
+
+      allow update: if isSignedIn() &&
+        isValidId(attendanceId) &&
+        isValidAttendance(incoming()) &&
+        incoming().employeeId == existing().employeeId &&
+        incoming().date == existing().date &&
+        incoming().createdAt == existing().createdAt && (
+          // Admin manual correction (requires non-empty reason)
+          (isAdmin() &&
+            incoming().manualCorrection == true &&
+            'lastCorrectionReason' in incoming() &&
+            incoming().lastCorrectionReason is string &&
+            incoming().lastCorrectionReason.size() >= 3 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'employeeName', 'employeeEmail', 'checkInTime', 'checkInMillis', 'checkOutTime',
+              'checkOutMillis', 'workingMinutes', 'expectedWorkingMinutes', 'actualWorkingMinutes',
+              'overtimeMinutes', 'shortMinutes', 'breakDurationMinutes', 'calculationStatus',
+              'lateMinutes', 'earlyDepartureMinutes', 'status', 'checkInPhotoId', 'checkOutPhotoId',
+              'manualCorrection', 'lastCorrectionReason', 'updatedAt'
+            ])) ||
+          // Kiosk or Admin live Check-Out ONLY (Terminal state locked once PRESENT / checked out)
+          (isAdminOrKiosk() &&
+            existing().status in ['WORKING', 'LATE'] &&
+            existing().checkOutMillis == 0 &&
+            incoming().status == 'PRESENT' &&
+            incoming().manualCorrection == existing().manualCorrection &&
+            incoming().checkInMillis == existing().checkInMillis &&
+            incoming().checkOutMillis > existing().checkInMillis &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'checkOutTime', 'checkOutMillis', 'workingMinutes', 'expectedWorkingMinutes',
+              'actualWorkingMinutes', 'overtimeMinutes', 'shortMinutes', 'breakDurationMinutes',
+              'calculationStatus', 'status', 'earlyDepartureMinutes', 'checkOutPhotoId', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Attendance Events Collection (Immutable Append-Only Log)
+    // -------------------------------------------------------------------------
+    match /attendance_events/{eventId} {
+      allow get: if isValidId(eventId) && (
+        isAdminOrKiosk() ||
+        (isVerifiedEmail() && existing().employeeEmail == userEmail())
+      );
+
+      allow list: if isAdminOrKiosk() ||
+        (isVerifiedEmail() && resource.data.employeeEmail == userEmail());
+
+      allow create: if isAdminOrKiosk() &&
+        isValidId(eventId) &&
+        incoming().keys().hasAll(['employeeId', 'employeeName', 'employeeEmail', 'date', 'eventType', 'verificationStatus', 'confidenceScore', 'deviceId', 'timestamp']) &&
+        incoming().keys().hasOnly(['employeeId', 'employeeName', 'employeeEmail', 'date', 'eventType', 'verificationStatus', 'confidenceScore', 'deviceId', 'photoId', 'timestamp']) &&
+        isValidAttendanceEvent(incoming()) &&
+        (isAdmin() || incoming().eventType in ['IN', 'OUT']) &&
+        exists(/databases/$(database)/documents/employees/$(incoming().employeeId));
+
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Attendance Evidence Photos Collection (Decoupled from Biometrics)
+    // -------------------------------------------------------------------------
+    match /attendance_photos/{photoId} {
+      allow get: if isValidId(photoId) && (
+        isAdmin() ||
+        (isVerifiedEmail() && existing().employeeEmail == userEmail())
+      );
+
+      allow list: if isAdmin() ||
+        (isVerifiedEmail() && resource.data.employeeEmail == userEmail());
+
+      allow create: if isAdminOrKiosk() &&
+        isValidId(photoId) &&
+        incoming().keys().hasAll(['employeeId', 'employeeName', 'employeeEmail', 'date', 'eventType', 'photoBase64', 'verificationStatus', 'deviceId', 'timestamp']) &&
+        incoming().keys().hasOnly(['employeeId', 'employeeName', 'employeeEmail', 'date', 'eventType', 'photoBase64', 'verificationStatus', 'deviceId', 'timestamp']) &&
+        isValidAttendancePhoto(incoming()) &&
+        exists(/databases/$(database)/documents/employees/$(incoming().employeeId));
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(photoId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Company Settings Collection (Public Policy Metadata, No Secrets)
+    // -------------------------------------------------------------------------
+    match /settings/{settingId} {
+      allow get: if isSignedIn() && settingId == 'company';
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+        settingId == 'company' &&
+        incoming().keys().hasAll(['companyName', 'expectedCheckIn', 'expectedCheckOut', 'expectedWorkingMinutes', 'gracePeriodMinutes', 'weeklyHolidays', 'dayClosingTime', 'timezone', 'photoRetentionDays', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'companyName', 'expectedCheckIn', 'expectedCheckOut', 'expectedWorkingMinutes',
+          'defaultBreakMinutes', 'gracePeriodMinutes', 'weeklyHolidays', 'dayClosingTime',
+          'timezone', 'photoRetentionDays', 'faceMatchThreshold', 'voiceEnabled', 'checkInGreetingEnabled',
+          'checkOutGreetingEnabled', 'voiceType', 'selectedVoiceName', 'preferredLanguage',
+          'speakingRate', 'voicePitch', 'voiceVolume', 'greetingTemplates', 'updatedAt'
+        ]) &&
+        isValidCompanySettings(incoming());
+
+      allow update: if isAdmin() &&
+        settingId == 'company' &&
+        isValidCompanySettings(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'companyName', 'expectedCheckIn', 'expectedCheckOut', 'expectedWorkingMinutes',
+          'defaultBreakMinutes', 'gracePeriodMinutes', 'weeklyHolidays', 'dayClosingTime',
+          'timezone', 'photoRetentionDays', 'faceMatchThreshold', 'voiceEnabled', 'checkInGreetingEnabled',
+          'checkOutGreetingEnabled', 'voiceType', 'selectedVoiceName', 'preferredLanguage',
+          'speakingRate', 'voicePitch', 'voiceVolume', 'greetingTemplates', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Legacy Kiosk Config (Backwards-compatible read/write isolated to Admin/Kiosk)
+    // -------------------------------------------------------------------------
+    match /kiosk_config/{configId} {
+      allow get: if isAdminOrKiosk() && configId == 'pin';
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+        configId == 'pin' &&
+        incoming().keys().hasAll(['kioskExitPin', 'updatedAt']) &&
+        incoming().keys().hasOnly(['kioskExitPin', 'updatedAt']) &&
+        isValidKioskConfig(incoming());
+
+      allow update: if isAdmin() &&
+        configId == 'pin' &&
+        isValidKioskConfig(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['kioskExitPin', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Kiosk Security Settings & Recognition Performance Metrics (Isolated from Staff)
+    // -------------------------------------------------------------------------
+    match /kiosk_settings/{settingId} {
+      allow get: if isAdminOrKiosk() && settingId in ['security', 'metrics'];
+      allow list: if false;
+
+      allow create: if (
+        isAdmin() &&
+        settingId == 'security' &&
+        incoming().keys().hasAll(['kioskPasswordHash', 'kioskPasswordSalt', 'passwordIterations', 'passwordConfigured', 'kioskStatus', 'updatedBy', 'passwordUpdatedAt']) &&
+        incoming().keys().hasOnly(['kioskPasswordHash', 'kioskPasswordSalt', 'passwordIterations', 'passwordConfigured', 'kioskStatus', 'updatedBy', 'passwordUpdatedAt']) &&
+        isValidKioskSecuritySettings(incoming())
+      ) || (
+        isAdminOrKiosk() &&
+        settingId == 'metrics' &&
+        incoming().keys().hasAll([
+          'cameraInitMs', 'faceDetectionMs', 'descriptorGenerationMs', 'referenceLookupMs',
+          'faceMatchingMs', 'livenessVerificationMs', 'attendanceCommitMs', 'totalVerificationMs',
+          'averageVerificationMs', 'totalVerifiedScans', 'failedRecognitionCount',
+          'cachedIndexSize', 'cacheHit', 'lastModelUsed', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'cameraInitMs', 'faceDetectionMs', 'faceAlignmentMs', 'facePreprocessingMs',
+          'embeddingInferenceMs', 'descriptorGenerationMs', 'referenceLookupMs',
+          'faceMatchingMs', 'livenessVerificationMs', 'attendanceCommitMs', 'totalVerificationMs',
+          'averageVerificationMs', 'totalVerifiedScans', 'failedRecognitionCount',
+          'cachedIndexSize', 'cacheHit', 'lastModelUsed',
+          'embeddingDimensions', 'embeddingValid', 'embeddingNormalized',
+          'lastSimilarityScore', 'lastSecondBestScore', 'lastMatchingThreshold',
+          'lastMatchSucceeded', 'lastFailureReason', 'updatedAt'
+        ]) &&
+        isValidRecognitionMetrics(incoming())
+      );
+
+      allow update: if (
+        isAdmin() &&
+        settingId == 'security' &&
+        isValidKioskSecuritySettings(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'kioskPasswordHash', 'kioskPasswordSalt', 'passwordIterations',
+          'passwordConfigured', 'kioskStatus', 'updatedBy', 'passwordUpdatedAt'
+        ])
+      ) || (
+        isAdminOrKiosk() &&
+        settingId == 'metrics' &&
+        isValidRecognitionMetrics(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'cameraInitMs', 'faceDetectionMs', 'faceAlignmentMs', 'facePreprocessingMs',
+          'embeddingInferenceMs', 'descriptorGenerationMs', 'referenceLookupMs',
+          'faceMatchingMs', 'livenessVerificationMs', 'attendanceCommitMs', 'totalVerificationMs',
+          'averageVerificationMs', 'totalVerifiedScans', 'failedRecognitionCount',
+          'cachedIndexSize', 'cacheHit', 'lastModelUsed',
+          'embeddingDimensions', 'embeddingValid', 'embeddingNormalized',
+          'lastSimilarityScore', 'lastSecondBestScore', 'lastMatchingThreshold',
+          'lastMatchSucceeded', 'lastFailureReason', 'updatedAt'
+        ])
+      );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Audit Logs Collection (Immutable Admin-Only)
+    // -------------------------------------------------------------------------
+    match /audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(logId) &&
+        incoming().keys().hasAll(['adminEmail', 'action', 'employeeId', 'reason', 'timestamp']) &&
+        incoming().keys().hasOnly(['adminUid', 'adminEmail', 'action', 'employeeId', 'targetDate', 'previousValue', 'newValue', 'reason', 'timestamp']) &&
+        isValidAuditLog(incoming());
+
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "Employee": {
+      "title": "Employee",
+      "description": "Registered staff profile for Jaipur Art Jewels. Managed exclusively by Admin (jaipurartjewels@gmail.com); staff may only read their own record and bind their Google UID on first login.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "description": "Unique generated employee code (e.g. EMP001)" },
+        "fullName": { "type": "string", "description": "Employee full name" },
+        "email": { "type": "string", "description": "Lowercased Google email address for staff authentication binding" },
+        "boundUid": { "type": "string", "description": "Firebase Auth UID linked when the employee signs in with Google" },
+        "phone": { "type": "string", "description": "Mobile phone number" },
+        "designation": { "type": "string", "description": "Job role or craft specialty (e.g. Karigar, Polisher, Designer)" },
+        "joiningDate": { "type": "string", "description": "Joining date in yyyy-MM-dd format" },
+        "monthlySalary": { "type": "number", "description": "Optional configured monthly salary in INR" },
+        "profilePhotoBase64": { "type": "string", "description": "Optional compressed JPEG profile portrait encoded in Base64" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"], "description": "Employment status" },
+        "faceEnrolled": { "type": "boolean", "description": "Whether biometric face enrollment is active and verified" },
+        "enrolledAt": { "type": "string", "format": "date-time", "description": "Server timestamp of face enrollment" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["employeeId", "fullName", "email", "phone", "designation", "joiningDate", "status", "faceEnrolled", "createdAt", "updatedAt"]
+    },
+    "FaceEnrollment": {
+      "title": "FaceEnrollment",
+      "description": "Access-restricted biometric face reference portrait decoupled from attendance evidence photos. Accessible only to Admin and Office Kiosk (harinikson@gmail.com). Kiosk may only append verification telemetry.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "description": "Linked employee ID" },
+        "employeeName": { "type": "string", "description": "Denormalized employee name for verification display" },
+        "referencePortraitBase64": { "type": "string", "description": "Compressed live-captured face reference portrait in Base64" },
+        "consentGiven": { "type": "boolean", "description": "Explicit employee biometric consent confirmation" },
+        "enrollmentStatus": { "type": "string", "enum": ["ENROLLED", "ENROLLED_ACTIVE", "DISABLED", "REVOKED"], "description": "Biometric enrollment state" },
+        "enrolledBy": { "type": "string", "description": "Admin email who enrolled the employee" },
+        "lastVerificationStatus": { "type": "string", "description": "Latest Kiosk verification outcome (VERIFIED, FAILED, NEVER_VERIFIED)" },
+        "lastFailureReason": { "type": "string", "description": "Structured failure reason from the last failed verification attempt" },
+        "lastVerifiedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last Kiosk verification attempt" },
+        "enrolledAt": { "type": "string", "format": "date-time", "description": "Server timestamp of enrollment" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["employeeId", "employeeName", "referencePortraitBase64", "consentGiven", "enrollmentStatus", "enrolledBy", "createdAt", "updatedAt"]
+    },
+    "EmployeeSchedule": {
+      "title": "EmployeeSchedule",
+      "description": "Individual per-employee and per-weekday working hours schedule managed by Admin and readable by Kiosk and the owning staff member.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "description": "Linked employee ID" },
+        "employeeEmail": { "type": "string", "description": "Lowercased staff email for strict per-user read isolation" },
+        "checkInTime": { "type": "string", "description": "Default expected check-in HH:mm (24h)" },
+        "checkOutTime": { "type": "string", "description": "Default expected check-out HH:mm (24h)" },
+        "breakDurationMinutes": { "type": "integer", "description": "Default scheduled break duration in minutes" },
+        "gracePeriodMinutes": { "type": "integer", "description": "Allowed late grace period in minutes" },
+        "expectedWorkingMinutes": { "type": "integer", "description": "Default net expected daily working minutes" },
+        "overtimeEnabled": { "type": "boolean", "description": "Whether overtime is accrued when actual exceeds expected minutes" },
+        "overnightShift": { "type": "boolean", "description": "Whether the shift crosses midnight" },
+        "weeklySchedule": { "type": "object", "description": "Per-weekday (MONDAY..SUNDAY) DaySchedule overrides" },
+        "weeklyOffDays": { "type": "array", "description": "List of weekly off weekday names (e.g. SUNDAY)" },
+        "effectiveFrom": { "type": "string", "description": "Effective start date yyyy-MM-dd" },
+        "effectiveTo": { "type": "string", "description": "Optional effective end date yyyy-MM-dd" },
+        "updatedBy": { "type": "string", "description": "Admin email who saved the schedule" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["employeeId", "employeeEmail", "checkInTime", "checkOutTime", "breakDurationMinutes", "gracePeriodMinutes", "expectedWorkingMinutes", "overtimeEnabled", "overnightShift", "weeklySchedule", "weeklyOffDays", "effectiveFrom", "updatedBy", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily attendance record keyed deterministically by {employeeId}_{yyyy-MM-dd} in Asia/Kolkata IST, with accurate expected/actual/overtime/short-hours breakdown.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "description": "Linked employee ID" },
+        "employeeName": { "type": "string", "description": "Denormalized employee full name" },
+        "employeeEmail": { "type": "string", "description": "Lowercased staff email for zero-trust per-user queries" },
+        "date": { "type": "string", "description": "Attendance date in yyyy-MM-dd (Asia/Kolkata)" },
+        "checkInTime": { "type": "string", "description": "Formatted IST check-in time (e.g. 09:12 AM)" },
+        "checkInMillis": { "type": "integer", "description": "Epoch milliseconds of check-in" },
+        "checkOutTime": { "type": "string", "description": "Formatted IST check-out time (e.g. 06:25 PM)" },
+        "checkOutMillis": { "type": "integer", "description": "Epoch milliseconds of check-out (0 if still working)" },
+        "workingMinutes": { "type": "integer", "description": "Calculated net working minutes" },
+        "expectedWorkingMinutes": { "type": "integer", "description": "Scheduled expected net working minutes for this date" },
+        "actualWorkingMinutes": { "type": "integer", "description": "Calculated actual net working minutes (elapsed minus break)" },
+        "overtimeMinutes": { "type": "integer", "description": "Finalized overtime minutes (0 if incomplete or overtime disabled)" },
+        "shortMinutes": { "type": "integer", "description": "Finalized short-hours minutes (0 if incomplete)" },
+        "breakDurationMinutes": { "type": "integer", "description": "Applied scheduled break duration in minutes" },
+        "calculationStatus": { "type": "string", "enum": ["PENDING", "FINALIZED"], "description": "PENDING until check-out completes, then FINALIZED" },
+        "lateMinutes": { "type": "integer", "description": "Minutes past expected check-in + grace period" },
+        "earlyDepartureMinutes": { "type": "integer", "description": "Minutes before expected check-out" },
+        "status": { "type": "string", "enum": ["PRESENT", "WORKING", "LATE", "INCOMPLETE", "ABSENT"], "description": "Daily attendance status" },
+        "checkInPhotoId": { "type": "string", "description": "Document ID in attendance_photos for check-in evidence" },
+        "checkOutPhotoId": { "type": "string", "description": "Document ID in attendance_photos for check-out evidence" },
+        "manualCorrection": { "type": "boolean", "description": "True if created or edited via Admin manual correction" },
+        "lastCorrectionReason": { "type": "string", "description": "Mandatory reason recorded when Admin corrects attendance" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["employeeId", "employeeName", "employeeEmail", "date", "checkInTime", "checkInMillis", "checkOutMillis", "workingMinutes", "lateMinutes", "earlyDepartureMinutes", "status", "manualCorrection", "createdAt", "updatedAt"]
+    },
+    "AttendanceEvent": {
+      "title": "AttendanceEvent",
+      "description": "Immutable append-only check-in, check-out, and correction event log.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "description": "Employee ID" },
+        "employeeName": { "type": "string", "description": "Employee full name" },
+        "employeeEmail": { "type": "string", "description": "Lowercased staff email" },
+        "date": { "type": "string", "description": "IST date yyyy-MM-dd" },
+        "eventType": { "type": "string", "enum": ["IN", "OUT", "MANUAL_CORRECTION"], "description": "Attendance event type" },
+        "verificationStatus": { "type": "string", "enum": ["VERIFIED_AI", "MANUAL_ADMIN", "QUEUED_SYNC"], "description": "Verification method" },
+        "confidenceScore": { "type": "number", "description": "AI verification confidence score (0.0 to 1.0)" },
+        "deviceId": { "type": "string", "description": "Kiosk or admin device identifier" },
+        "photoId": { "type": "string", "description": "Linked evidence photo document ID" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["employeeId", "employeeName", "employeeEmail", "date", "eventType", "verificationStatus", "confidenceScore", "deviceId", "timestamp"]
+    },
+    "AttendancePhoto": {
+      "title": "AttendancePhoto",
+      "description": "Compressed check-in/check-out evidence photo decoupled from biometric enrollment templates.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "description": "Employee ID" },
+        "employeeName": { "type": "string", "description": "Employee full name" },
+        "employeeEmail": { "type": "string", "description": "Lowercased staff email for strict per-user read isolation" },
+        "date": { "type": "string", "description": "IST date yyyy-MM-dd" },
+        "eventType": { "type": "string", "enum": ["IN", "OUT"], "description": "Check-in or Check-out evidence type" },
+        "photoBase64": { "type": "string", "description": "Compressed JPEG evidence portrait encoded in Base64" },
+        "verificationStatus": { "type": "string", "enum": ["VERIFIED_AI", "MANUAL_ADMIN", "QUEUED_SYNC"], "description": "Verification status" },
+        "deviceId": { "type": "string", "description": "Capturing device identifier" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["employeeId", "employeeName", "employeeEmail", "date", "eventType", "photoBase64", "verificationStatus", "deviceId", "timestamp"]
+    },
+    "CompanySettings": {
+      "title": "CompanySettings",
+      "description": "Company-wide default attendance policies configured by Admin (free of secrets/passwords).",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "description": "Display company name" },
+        "expectedCheckIn": { "type": "string", "description": "Default expected check-in time HH:mm (24h)" },
+        "expectedCheckOut": { "type": "string", "description": "Default expected check-out time HH:mm (24h)" },
+        "expectedWorkingMinutes": { "type": "integer", "description": "Configured default daily working minutes" },
+        "defaultBreakMinutes": { "type": "integer", "description": "Default scheduled break duration in minutes" },
+        "gracePeriodMinutes": { "type": "integer", "description": "Allowed check-in grace minutes before Late flag" },
+        "weeklyHolidays": { "type": "array", "description": "List of default weekly holiday day names (e.g. SUNDAY)" },
+        "dayClosingTime": { "type": "string", "description": "Time HH:mm after which unrecorded staff are counted Absent" },
+        "timezone": { "type": "string", "description": "IANA timezone identifier (Asia/Kolkata)" },
+        "photoRetentionDays": { "type": "integer", "description": "Evidence photo retention duration in days" },
+        "voiceEnabled": { "type": "boolean", "description": "Master toggle for Kiosk smart voice greetings" },
+        "checkInGreetingEnabled": { "type": "boolean", "description": "Play smart greeting after Check-In commit" },
+        "checkOutGreetingEnabled": { "type": "boolean", "description": "Play smart goodbye greeting after Check-Out commit" },
+        "voiceType": { "type": "string", "enum": ["FEMALE_IN", "MALE_IN", "SYSTEM_DEFAULT"], "description": "Preferred Indian English TTS voice" },
+        "speakingRate": { "type": "number", "description": "TTS speaking rate multiplier (0.6 to 1.6)" },
+        "voiceVolume": { "type": "number", "description": "TTS playback volume (0.0 to 1.0)" },
+        "greetingTemplates": { "type": "object", "description": "Optional Admin custom checkIn/checkOut greeting templates" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["companyName", "expectedCheckIn", "expectedCheckOut", "expectedWorkingMinutes", "gracePeriodMinutes", "weeklyHolidays", "dayClosingTime", "timezone", "photoRetentionDays", "updatedAt"]
+    },
+    "KioskSecuritySettings": {
+      "title": "KioskSecuritySettings",
+      "description": "Salted PBKDF2-HMAC-SHA256 Kiosk exit password hash stored under kiosk_settings/security. Admin write-only, Admin/Kiosk read-only, strictly isolated from Staff.",
+      "type": "object",
+      "properties": {
+        "kioskPasswordHash": { "type": "string", "description": "Base64-encoded PBKDF2-HMAC-SHA256 password hash (never plain text)" },
+        "kioskPasswordSalt": { "type": "string", "description": "Base64-encoded 16-byte cryptographic random salt" },
+        "passwordIterations": { "type": "integer", "description": "PBKDF2 iteration count (default 120000)" },
+        "passwordConfigured": { "type": "boolean", "description": "Whether a valid Kiosk exit password is currently set" },
+        "kioskStatus": { "type": "string", "enum": ["ACTIVE", "LOCKED", "DISABLED"], "description": "Current Kiosk lock state" },
+        "updatedBy": { "type": "string", "description": "Admin email who last updated the Kiosk password" },
+        "passwordUpdatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["kioskPasswordHash", "kioskPasswordSalt", "passwordIterations", "passwordConfigured", "kioskStatus", "updatedBy", "passwordUpdatedAt"]
+    },
+    "RecognitionPerformanceMetrics": {
+      "title": "RecognitionPerformanceMetrics",
+      "description": "Real measured per-stage face recognition latency telemetry recorded by the Office Kiosk under kiosk_settings/metrics for Admin Performance Diagnostics.",
+      "type": "object",
+      "properties": {
+        "cameraInitMs": { "type": "integer", "description": "Measured CameraX initialization latency in ms (0 on warm reuse)" },
+        "faceDetectionMs": { "type": "integer", "description": "Measured ML Kit face detection frame latency in ms" },
+        "descriptorGenerationMs": { "type": "integer", "description": "Measured descriptor extraction & vector ranking time in ms" },
+        "referenceLookupMs": { "type": "integer", "description": "Measured cached index lookup latency in ms" },
+        "faceMatchingMs": { "type": "integer", "description": "Measured multimodal verification latency in ms" },
+        "livenessVerificationMs": { "type": "integer", "description": "Measured liveness confirmation duration in ms" },
+        "attendanceCommitMs": { "type": "integer", "description": "Measured atomic Firestore batch commit duration in ms" },
+        "totalVerificationMs": { "type": "integer", "description": "Measured end-to-end verification + commit time in ms" },
+        "averageVerificationMs": { "type": "integer", "description": "Running average verified scan duration in ms" },
+        "totalVerifiedScans": { "type": "integer", "description": "Total successful scans measured" },
+        "failedRecognitionCount": { "type": "integer", "description": "Total failed recognition attempts measured" },
+        "cachedIndexSize": { "type": "integer", "description": "Number of active faces cached in local biometric index" },
+        "cacheHit": { "type": "boolean", "description": "Whether the last scan hit the local cached biometric index" },
+        "lastModelUsed": { "type": "string", "description": "Verification model used on the last scan" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["cameraInitMs", "faceDetectionMs", "descriptorGenerationMs", "referenceLookupMs", "faceMatchingMs", "livenessVerificationMs", "attendanceCommitMs", "totalVerificationMs", "averageVerificationMs", "totalVerifiedScans", "failedRecognitionCount", "cachedIndexSize", "cacheHit", "lastModelUsed", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit log recording face enrollments, schedule changes, Kiosk password changes, manual attendance corrections, and policy updates.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "description": "Firebase Auth UID of the Admin performing the action" },
+        "adminEmail": { "type": "string", "description": "Verified Admin email" },
+        "action": { "type": "string", "description": "Action type performed" },
+        "employeeId": { "type": "string", "description": "Target employee ID or SYSTEM" },
+        "targetDate": { "type": "string", "description": "Target date yyyy-MM-dd if applicable" },
+        "previousValue": { "type": "string", "description": "Summary of previous state before change" },
+        "newValue": { "type": "string", "description": "Summary of new state after change" },
+        "reason": { "type": "string", "description": "Mandatory human-readable justification" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["adminEmail", "action", "employeeId", "reason", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Company employee roster and staff login email binding."
+    },
+    "/face_enrollments/{employeeId}": {
+      "schema": { "$ref": "#/entities/FaceEnrollment" },
+      "description": "Protected biometric face reference portraits and verification diagnostics (Admin & Kiosk only)."
+    },
+    "/employee_schedules/{employeeId}": {
+      "schema": { "$ref": "#/entities/EmployeeSchedule" },
+      "description": "Individual per-employee and per-weekday working hours schedules."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records keyed by {employeeId}_{yyyy-MM-dd} with overtime & short-hours breakdown."
+    },
+    "/attendance_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AttendanceEvent" },
+      "description": "Immutable check-in/out event stream."
+    },
+    "/attendance_photos/{photoId}": {
+      "schema": { "$ref": "#/entities/AttendancePhoto" },
+      "description": "Compressed check-in/out evidence photos."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/CompanySettings" },
+      "description": "Company default working hours, break duration, grace period, and holiday configuration."
+    },
+    "/kiosk_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/KioskSecuritySettings" },
+      "description": "Kiosk security password hash (kiosk_settings/security) and measured recognition performance diagnostics (kiosk_settings/metrics), strictly isolated from Staff."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable Admin audit log."
+    }
+  }
+}

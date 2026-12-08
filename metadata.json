@@ -1,0 +1,6 @@
+{
+  "name": "Jaipur Art Jewels",
+  "description": "Smart face-recognition staff attendance, office kiosk check-in/out, and monthly reporting system for Jaipur Art Jewels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
